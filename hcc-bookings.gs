@@ -162,6 +162,21 @@ function normalizeFromForm_(e) {
     const val = ir.getResponse();
     out[title] = Array.isArray(val) ? val.join(', ') : val; // <-- important for checkboxes
   });
+  // Support combined date+time questions (e.g. "Arrival details") by
+  // splitting them into the legacy separate fields so downstream logic
+  // continues to work unchanged.
+  const tz = Session.getScriptTimeZone();
+  const mapDateTime = (combo, dateKey, timeKey) => {
+    const v = out[combo];
+    if (v && v instanceof Date) {
+      const d = new Date(v);
+      // store date part (midnight) and a HH:mm time string
+      out[dateKey] = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+      out[timeKey] = Utilities.formatDate(d, tz, 'HH:mm');
+    }
+  };
+  mapDateTime('Arrival details', 'Arrival date', 'Arrival time');
+  mapDateTime('Departure details', 'Departure date', 'Departure time');
   return out;
 }
 
@@ -601,10 +616,17 @@ function coalesce_(a, b) { return (b !== undefined && b !== null && String(b).tr
 
 function effectiveFrom_(orig, ov){
   const eff = Object.assign({}, orig);
-  const arrDate = coalesce_(orig['Arrival date'], ov['Override Arrival']);
-  const arrTime = coalesce_(orig['Arrival time'], ov['Override Arrival Time']);
-  const depDate = coalesce_(orig['Departure date'], ov['Override Departure']);
-  const depTime = coalesce_(orig['Departure time'], ov['Override Departure Time']);
+  let arrDate = coalesce_(orig['Arrival date'], ov['Override Arrival']);
+  let arrTime = coalesce_(orig['Arrival time'], ov['Override Arrival Time']);
+  let depDate = coalesce_(orig['Departure date'], ov['Override Departure']);
+  let depTime = coalesce_(orig['Departure time'], ov['Override Departure Time']);
+  const tz = Session.getScriptTimeZone();
+  if (arrDate instanceof Date && (!arrTime || arrTime === '')) {
+    arrTime = Utilities.formatDate(arrDate, tz, 'HH:mm');
+  }
+  if (depDate instanceof Date && (!depTime || depTime === '')) {
+    depTime = Utilities.formatDate(depDate, tz, 'HH:mm');
+  }
   eff['Arrival date'] = arrDate; eff['Arrival time'] = arrTime;
   eff['Departure date'] = depDate; eff['Departure time'] = depTime;
 
@@ -704,9 +726,12 @@ function applyAdminChanges(){
   const bookingId = B['BookingID'];
   if (!bookingId) { SpreadsheetApp.getUi().alert('No BookingID on this row.'); return; }
 
+  const tz = Session.getScriptTimeZone();
   const orig = {
-    'Arrival date' : B['Arrival'], 'Arrival time' : '',
-    'Departure date': B['Departure'], 'Departure time' : '',
+    'Arrival date' : B['Arrival'],
+    'Arrival time' : B['Arrival'] ? Utilities.formatDate(B['Arrival'], tz, 'HH:mm') : '',
+    'Departure date': B['Departure'],
+    'Departure time' : B['Departure'] ? Utilities.formatDate(B['Departure'], tz, 'HH:mm') : '',
     'Spaces requested': B['Spaces'],
     'Total guests': B['Headcount'],
     'Accommodation (quantities)': B['Accommodation (quantities)'],
